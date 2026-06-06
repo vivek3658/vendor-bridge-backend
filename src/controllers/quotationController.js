@@ -163,7 +163,14 @@ exports.getQuotations = async (req, res, next) => {
 
     // Fetch details and exclude password block
     const quotations = await Quotation.find(query)
-      .populate('rfqId', 'rfqNumber title deadline')
+      .populate({
+        path: 'rfqId',
+        select: 'rfqNumber title deadline createdBy',
+        populate: {
+          path: 'createdBy',
+          select: 'firstName lastName username email role'
+        }
+      })
       .populate('vendorId', 'firstName lastName email username phone gstNumber category')
       .sort({ createdAt: -1 })
       .lean();

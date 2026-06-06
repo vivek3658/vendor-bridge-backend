@@ -55,10 +55,13 @@ const sendRfqInvitation = async (vendor, rfq) => {
       const transporter = nodemailer.createTransport({
         host: process.env.SMTP_HOST,
         port: parseInt(process.env.SMTP_PORT, 10),
-        secure: process.env.SMTP_PORT == 465,
+        secure: parseInt(process.env.SMTP_PORT, 10) === 465,
         auth: {
           user: process.env.SMTP_USER,
           pass: process.env.SMTP_PASS
+        },
+        tls: {
+          rejectUnauthorized: false
         }
       });
 
@@ -130,10 +133,13 @@ const sendQuotationApproval = async (vendor, quotation, po) => {
       const transporter = nodemailer.createTransport({
         host: process.env.SMTP_HOST,
         port: parseInt(process.env.SMTP_PORT, 10),
-        secure: process.env.SMTP_PORT == 465,
+        secure: parseInt(process.env.SMTP_PORT, 10) === 465,
         auth: {
           user: process.env.SMTP_USER,
           pass: process.env.SMTP_PASS
+        },
+        tls: {
+          rejectUnauthorized: false
         }
       });
 
@@ -156,4 +162,135 @@ const sendQuotationApproval = async (vendor, quotation, po) => {
   return { mock: true, recipient: vendor.email };
 };
 
-module.exports = { sendRfqInvitation, sendQuotationApproval };
+/**
+ * Dispatch Invoice / Purchase Order notification to Vendor
+ * @param {object} vendor - Mongoose User document for the vendor
+ * @param {object} po - Mongoose PurchaseOrder document details
+ */
+const sendInvoiceEmail = async (vendor, po) => {
+  const fromEmail = process.env.FROM_EMAIL || 'noreply@vendorbridge.com';
+  const invNumber = `INV-${po.poNumber.substring(3)}`;
+  
+  // Create items table HTML
+  let itemsHtml = '';
+  po.items.forEach(item => {
+    itemsHtml += `
+      <tr>
+        <td style="padding: 8px; border-bottom: 1px solid #EDF2F7;">${item.item}</td>
+        <td style="padding: 8px; border-bottom: 1px solid #EDF2F7; text-align: center;">${item.quantity} ${item.unit || ''}</td>
+        <td style="padding: 8px; border-bottom: 1px solid #EDF2F7; text-align: right;">INR ${item.unitPrice.toLocaleString()}</td>
+        <td style="padding: 8px; border-bottom: 1px solid #EDF2F7; text-align: right;">INR ${item.itemTotal.toLocaleString()}</td>
+      </tr>
+    `;
+  });
+
+  const mailOptions = {
+    from: `"VendorBridge Finance" <${fromEmail}>`,
+    to: vendor.email,
+    subject: `[Invoice] Purchase Order & Invoice: ${po.poNumber}`,
+    text: `Hello ${vendor.firstName} ${vendor.lastName},\n\nPlease find the purchase order and invoice details below:\n\nPO Number: ${po.poNumber}\nInvoice Number: ${invNumber}\nGrand Total: INR ${po.grandTotal.toLocaleString()}\nStatus: ${po.status}\n\nThank you for doing business with us!\n\nBest regards,\nFinance Team`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 25px; border: 1px solid #E2E8F0; border-radius: 8px;">
+        <h2 style="color: #4F46E5; border-bottom: 2px solid #E2E8F0; padding-bottom: 12px; margin-top: 0;">Purchase Order & Invoice</h2>
+        <p>Hello <strong>${vendor.firstName} ${vendor.lastName}</strong>,</p>
+        <p>Below is the detailed Purchase Order & Invoice:</p>
+        
+        <table style="width: 100%; border-collapse: collapse; margin: 15px 0;">
+          <tr>
+            <td style="padding: 6px 0; font-weight: bold; width: 40%;">PO Number:</td>
+            <td style="padding: 6px 0;">${po.poNumber}</td>
+          </tr>
+          <tr>
+            <td style="padding: 6px 0; font-weight: bold;">Invoice Number:</td>
+            <td style="padding: 6px 0;">${invNumber}</td>
+          </tr>
+          <tr>
+            <td style="padding: 6px 0; font-weight: bold;">Status:</td>
+            <td style="padding: 6px 0; font-weight: bold; color: ${po.status === 'Paid' ? '#10B981' : '#F59E0B'}">${po.status}</td>
+          </tr>
+        </table>
+
+        <h3 style="color: #1E293B; margin-top: 25px;">Items</h3>
+        <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+          <thead>
+            <tr style="background-color: #F8FAFC;">
+              <th style="padding: 8px; text-align: left; border-bottom: 2px solid #E2E8F0; font-size: 12px;">Item</th>
+              <th style="padding: 8px; text-align: center; border-bottom: 2px solid #E2E8F0; font-size: 12px;">Qty</th>
+              <th style="padding: 8px; text-align: right; border-bottom: 2px solid #E2E8F0; font-size: 12px;">Unit Price</th>
+              <th style="padding: 8px; text-align: right; border-bottom: 2px solid #E2E8F0; font-size: 12px;">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${itemsHtml}
+            <tr>
+              <td colspan="2" style="border: none;"></td>
+              <td style="padding: 8px; font-weight: bold; text-align: right; border-top: 2px solid #E2E8F0;">Subtotal:</td>
+              <td style="padding: 8px; text-align: right; border-top: 2px solid #E2E8F0;">INR ${po.subtotal.toLocaleString()}</td>
+            </tr>
+            <tr>
+              <td colspan="2" style="border: none;"></td>
+              <td style="padding: 8px; font-weight: bold; text-align: right;">CGST (${po.cgstRate}%):</td>
+              <td style="padding: 8px; text-align: right;">INR ${po.cgstAmount.toLocaleString()}</td>
+            </tr>
+            <tr>
+              <td colspan="2" style="border: none;"></td>
+              <td style="padding: 8px; font-weight: bold; text-align: right;">SGST (${po.sgstRate}%):</td>
+              <td style="padding: 8px; text-align: right;">INR ${po.sgstAmount.toLocaleString()}</td>
+            </tr>
+            ${po.shippingCost > 0 ? `
+            <tr>
+              <td colspan="2" style="border: none;"></td>
+              <td style="padding: 8px; font-weight: bold; text-align: right;">Shipping:</td>
+              <td style="padding: 8px; text-align: right;">INR ${po.shippingCost.toLocaleString()}</td>
+            </tr>
+            ` : ''}
+            <tr style="font-size: 16px; font-weight: bold; color: #4F46E5;">
+              <td colspan="2" style="border: none;"></td>
+              <td style="padding: 8px; text-align: right; border-top: 2px solid #4F46E5;">Grand Total:</td>
+              <td style="padding: 8px; text-align: right; border-top: 2px solid #4F46E5;">INR ${po.grandTotal.toLocaleString()}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <p style="margin-top: 35px; padding-top: 20px; border-top: 1px solid #E2E8F0; font-size: 12px; color: #64748B; text-align: center;">
+          This is an automatically generated document from VendorBridge ERP system.
+        </p>
+      </div>
+    `.trim()
+  };
+
+  if (hasSmtpCredentials()) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: parseInt(process.env.SMTP_PORT, 10),
+        secure: parseInt(process.env.SMTP_PORT, 10) === 465,
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS
+        },
+        tls: {
+          rejectUnauthorized: false
+        }
+      });
+
+      const info = await transporter.sendMail(mailOptions);
+      console.log(`[SMTP] Invoice email successfully sent to ${vendor.email}. MessageId: ${info.messageId}`);
+      return info;
+    } catch (error) {
+      console.error(`[SMTP-ERROR] Failed to send email to ${vendor.email}:`, error.message);
+    }
+  }
+
+  // Fallback
+  console.log(`\n=================== [MOCK INVOICE EMAIL SENT] ===================`);
+  console.log(`To:      ${mailOptions.to}`);
+  console.log(`Subject: ${mailOptions.subject}`);
+  console.log(`Text Body:`);
+  console.log(mailOptions.text);
+  console.log(`==================================================================\n`);
+
+  return { mock: true, recipient: vendor.email };
+};
+
+module.exports = { sendRfqInvitation, sendQuotationApproval, sendInvoiceEmail };

@@ -1,5 +1,6 @@
 const PurchaseOrder = require('../models/PurchaseOrder');
 const { logActivity } = require('../utils/activityLogger');
+const { sendInvoiceEmail } = require('../services/emailService');
 
 /**
  * @desc    Mark a Purchase Order as Paid
@@ -110,6 +111,51 @@ exports.listPOs = async (req, res, next) => {
       success: true,
       count: pos.length,
       data: pos
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Email PO & Invoice details to Vendor
+ * @route   POST /api/pos/:id/email
+ * @access  Private (Admin, Procurement Officer, Manager, Vendor)
+ */
+exports.emailPO = async (req, res, next) => {
+  try {
+    const po = await PurchaseOrder.findById(req.params.id)
+      .populate('vendorId', 'firstName lastName email username');
+      
+    if (!po) {
+      return res.status(404).json({
+        success: false,
+        message: 'Purchase Order not found.'
+      });
+    }
+
+    if (!po.vendorId || !po.vendorId.email) {
+      return res.status(400).json({
+        success: false,
+        message: 'Vendor email is missing or invalid.'
+      });
+    }
+
+    // Call the email service
+    await sendInvoiceEmail(po.vendorId, po);
+
+    // Log email audit event
+    await logActivity({
+      userId: req.user._id,
+      action: 'PO_EMAIL',
+      message: `Invoice for Purchase Order ${po.poNumber} was emailed to vendor ${po.vendorId.firstName} ${po.vendorId.lastName} (${po.vendorId.email}).`,
+      rfqId: po.rfqId,
+      poId: po._id
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `Invoice email successfully sent to ${po.vendorId.email}.`
     });
   } catch (error) {
     next(error);

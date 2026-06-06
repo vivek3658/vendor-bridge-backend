@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { listPOs, getPO, markAsPaid } = require('../controllers/poController');
+const { listPOs, getPO, markAsPaid, emailPO } = require('../controllers/poController');
 const { protect } = require('../middlewares/authMiddleware');
 const { restrictTo } = require('../middlewares/roleMiddleware');
 
@@ -115,5 +115,6 @@ router.get('/:id', getPO);
  *         description: Purchase Order not found
  */
 router.put('/:id/pay', restrictTo('Admin', 'Procurement Officer', 'Manager'), markAsPaid);
+router.post('/:id/email', emailPO);
 
 module.exports = router;

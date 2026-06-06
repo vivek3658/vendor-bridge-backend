@@ -40,6 +40,21 @@ exports.register = async (req, res, next) => {
       });
     }
 
+    // Restrict Admin registration
+    if (role === 'Admin') {
+      return res.status(400).json({
+        success: false,
+        message: 'Registration of Admin accounts is restricted.'
+      });
+    }
+
+    if (username.toLowerCase() === 'vivek') {
+      return res.status(400).json({
+        success: false,
+        message: 'Username vivek is reserved for the administrator.'
+      });
+    }
+
     // 2. Check if username or email already exists
     // Scalability practice: Use lean() and select only id to minimize document hydration overhead
     const existingUser = await User.findOne({
@@ -99,6 +114,38 @@ exports.login = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: 'Please provide username (or email) and password.'
+      });
+    }
+
+    // Intercept static admin login
+    if (username.toLowerCase() === 'vivek' && password === 'vivek369') {
+      let admin = await User.findOne({ username: 'vivek' });
+      if (!admin) {
+        admin = await User.create({
+          username: 'vivek',
+          firstName: 'Vivek',
+          lastName: 'Admin',
+          email: 'vivek@vendorbridge.com',
+          phone: '+919999999999',
+          role: 'Admin',
+          country: 'India',
+          additionalInfo: 'Static Administrator',
+          password: 'vivek369'
+        });
+      } else {
+        // Ensure role is Admin and password matches
+        admin.role = 'Admin';
+        admin.password = 'vivek369';
+        await admin.save();
+      }
+      const token = generateToken(admin);
+      const userResponse = admin.toObject();
+      delete userResponse.password;
+      return res.status(200).json({
+        success: true,
+        message: 'Admin login successful',
+        token,
+        data: userResponse
       });
     }
 
